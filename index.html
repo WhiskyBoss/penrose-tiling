@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>彭羅斯鑲嵌產生器｜非週期 Penrose Tiling 與黃金比例</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#10131f;color:#eceaf6}
+header,main,footer{max-width:1080px;margin:auto;padding:16px}h1{font-size:clamp(1.4rem,4vw,2.2rem);margin:.2em 0}
+.sub{color:#b3b0cf;line-height:1.6}.grid{display:grid;grid-template-columns:1fr;gap:16px}
+@media(min-width:860px){.grid{grid-template-columns:2fr 1fr}}
+.card{background:#1a1e30;border:1px solid #2e3560;border-radius:14px;padding:14px}
+canvas{width:100%;height:auto;display:block;background:#0c0f1c;border-radius:10px}
+label{display:block;margin:12px 0 4px;color:#cfcdea;font-size:.92rem}input[type=range]{width:100%}
+select{width:100%;padding:9px;border-radius:8px;border:1px solid #3a4276;background:#12162b;color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}button{flex:1;padding:10px;border:0;border-radius:9px;background:#6c4bd8;color:#fff;font-weight:700;cursor:pointer}
+button.alt{background:#2e3560}.val{color:#ffd166;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat{background:#12162b;border-radius:10px;padding:10px}
+.stat b{display:block;font-size:1.02rem;color:#ffd166}.stat span{font-size:.8rem;color:#b3b0cf}
+footer{color:#9290b5;font-size:.85rem;line-height:1.7}.note{font-size:.85rem;color:#a5a3c4;line-height:1.6}
+.chk{display:flex;align-items:center;gap:8px}.chk input{width:auto}
+</style>
+</head>
+<body>
+<header><h1>🔶 彭羅斯鑲嵌產生器</h1>
+<p class="sub">以 Robinson 三角形「膨脹／收縮」（deflation）代換規則真實生成非週期彭羅斯鑲嵌：成對的三角形組成 P3 菱形（胖菱形與瘦菱形）。每加深一層，磁磚尺度約縮小為 1/φ（最長邊落後一代，見統計），兩種三角形數量比趨近黃金比例 φ≈1.618。</p></header>
+<main><div class="grid">
+<section class="card">
+<canvas id="cv" width="760" height="640" aria-label="彭羅斯鑲嵌圖案"></canvas>
+<p class="note">誠實標示：畫布繪製的是 Robinson 三角形剖分（鑲嵌的標準生成方式），相鄰同型三角形拼成菱形；有限深度只是無限非週期鑲嵌的有限近似，邊界外仍可無限延伸且永不週期重複。</p>
+<div class="row"><button id="btnSvg">匯出 SVG</button><button id="btnPng" class="alt">匯出 PNG</button><button id="btnNext" class="alt">加深一層 →</button></div>
+</section>
+<aside class="card">
+<label>代換深度（世代） <span class="val" id="valDepth"></span></label>
+<input type="range" id="rngDepth" min="0" max="7" step="1" value="5">
+<label for="selSeed">起始圖形</label>
+<select id="selSeed"><option value="wheel">十等分輪（wheel）</option><option value="sun">太陽（sun，鏡像輪）</option><option value="single">單一銳角三角形</option></select>
+<label for="selColor">著色模式</label>
+<select id="selColor"><option value="type">依三角形類型（銳／鈍）</option><option value="orientation">依方向（五重對稱色相）</option><option value="radius">依距中心距離</option><option value="mono">單色描邊</option></select>
+<label for="selPalette">配色</label>
+<select id="selPalette"><option value="0">紫金</option><option value="1">海洋</option><option value="2">暖陽</option><option value="3">黑白</option></select>
+<label>旋轉角度 <span class="val" id="valRot"></span></label>
+<input type="range" id="rngRot" min="0" max="360" value="0">
+<label class="chk"><input type="checkbox" id="chkStroke" checked> 顯示邊線</label>
+<h3>鑲嵌統計</h3><div class="stats">
+<div class="stat"><b id="stTotal">—</b><span>三角形總數</span></div>
+<div class="stat"><b id="stCounts">—</b><span>銳角型 / 鈍角型</span></div>
+<div class="stat"><b id="stRatio">—</b><span>鈍/銳 數量比（→ φ）</span></div>
+<div class="stat"><b id="stErr">—</b><span>與 φ 的誤差</span></div>
+<div class="stat"><b id="stEdge">—</b><span>最長邊（相對初始）</span></div>
+<div class="stat"><b id="stArea">—</b><span>總面積（相對初始）</span></div>
+</div>
+<p class="note">代換規則：銳角型（36°-72°-72°）→ 1 銳 + 1 鈍；鈍角型（36°-36°-108°）→ 1 銳 + 2 鈍。數量遞迴的特徵值即 φ²，故比例收斂至 φ。</p>
+</aside></div></main>
+<footer>免責聲明：本站為教育與藝術生成用途；有限深度的圖案為無限非週期鑲嵌之近似，統計數字依 Robinson 三角形計數。所有運算皆在本機瀏覽器完成，不上傳任何資料。</footer>
+<script>
+"use strict";
+/* ---------- core math (pure, testable) ---------- */
+const PHI=(1+Math.sqrt(5))/2;
+/* triangle: {t:0 acute|1 obtuse, a:[x,y], b:[x,y], c:[x,y]}  (apex at a) */
+function initialTriangles(kind){
+ if(kind==="single")return[{t:0,a:[0,0],b:[1,0],
+   c:[Math.cos(Math.PI/5),Math.sin(Math.PI/5)]}];
+ const tris=[];
+ for(let i=0;i<10;i++){
+  let b=[Math.cos((2*i-1)*Math.PI/10),Math.sin((2*i-1)*Math.PI/10)];
+  let c=[Math.cos((2*i+1)*Math.PI/10),Math.sin((2*i+1)*Math.PI/10)];
+  if(i%2===0){const tmp=b;b=c;c=tmp;}              /* wheel: alternating mirror */
+  if(kind==="sun"&&i%2===1){const tmp=b;b=c;c=tmp;} /* sun: all same handedness */
+  tris.push({t:0,a:[0,0],b:b,c:c});}
+ return tris;}
+const lerp=(p,q,f)=>[p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f];
+function subdivide(tris){
+ const out=[];
+ for(const tr of tris){const{a,b,c}=tr;
+  if(tr.t===0){const p=lerp(a,b,1/PHI);
+   out.push({t:0,a:c,b:p,c:b});out.push({t:1,a:p,b:c,c:a});}
+  else{const q=lerp(b,a,1/PHI),r=lerp(b,c,1/PHI);
+   out.push({t:1,a:r,b:c,c:a});out.push({t:1,a:q,b:r,c:b});out.push({t:0,a:r,b:q,c:a});}}
+ return out;}
+function generate(depth,kind){let tris=initialTriangles(kind||"wheel");
+ for(let i=0;i<depth;i++)tris=subdivide(tris);return tris;}
+function triArea(tr){return Math.abs((tr.b[0]-tr.a[0])*(tr.c[1]-tr.a[1])-
+ (tr.c[0]-tr.a[0])*(tr.b[1]-tr.a[1]))/2;}
+function stats(tris){
+ const acute=tris.filter(t=>t.t===0).length,obtuse=tris.length-acute;
+ let area=0,maxEdge=0;
+ tris.forEach(tr=>{area+=triArea(tr);
+  [[tr.a,tr.b],[tr.b,tr.c],[tr.c,tr.a]].forEach(([p,q])=>{
+   maxEdge=Math.max(maxEdge,Math.hypot(p[0]-q[0],p[1]-q[1]));});});
+ return{total:tris.length,acute,obtuse,ratio:acute?obtuse/acute:0,
+  ratioError:acute?Math.abs(obtuse/acute-PHI):0,area,maxEdge};}
+/* counts predicted by the substitution recurrence, independent of geometry */
+function predictedCounts(depth,kind){
+ let a=kind==="single"?1:10,o=0;
+ for(let i=0;i<depth;i++){const na=a+o,no=a+2*o;a=na;o=no;}
+ return{acute:a,obtuse:o,total:a+o};}
+const PALETTES=[["#6c4bd8","#ffd166"],["#118ab2","#06d6a0"],["#ef476f","#ffd166"],["#f5f5f5","#222222"]];
+function colorFor(tr,mode,palette){
+ const pal=PALETTES[palette]||PALETTES[0];
+ if(mode==="mono")return"#1a1e30";
+ if(mode==="orientation"){const ang=Math.atan2(tr.b[1]-tr.a[1],tr.b[0]-tr.a[0]);
+  const sector=((Math.round(ang/(Math.PI/5))%10)+10)%10;
+  return"hsl("+(sector*36)+",70%,"+(tr.t?62:45)+"%)";}
+ if(mode==="radius"){const cx=(tr.a[0]+tr.b[0]+tr.c[0])/3,cy=(tr.a[1]+tr.b[1]+tr.c[1])/3;
+  const d=Math.min(1,Math.hypot(cx,cy));
+  return"hsl("+Math.round(270-200*d)+",75%,"+(tr.t?65:48)+"%)";}
+ return pal[tr.t];}
+function buildSVG(tris,opts){
+ opts=opts||{};const size=opts.size||800,mode=opts.mode||"type",
+ palette=opts.palette||0,rot=(opts.rotation||0)*Math.PI/180,stroke=opts.stroke!==false;
+ const cos=Math.cos(rot),sin=Math.sin(rot);
+ const tf=p=>{const x=p[0]*cos-p[1]*sin,y=p[0]*sin+p[1]*cos;
+  return[(size/2+x*size*0.48).toFixed(2),(size/2-y*size*0.48).toFixed(2)];};
+ let s='<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+
+  '" viewBox="0 0 '+size+' '+size+'"><rect width="100%" height="100%" fill="#0c0f1c"/>';
+ tris.forEach(tr=>{const pts=[tr.a,tr.b,tr.c].map(p=>tf(p).join(",")).join(" ");
+  s+='<polygon points="'+pts+'" fill="'+colorFor(tr,mode,palette)+'"'+
+   (stroke?' stroke="#0c0f1c" stroke-width="0.6"':"")+"/>" ;});
+ return s+"</svg>";}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+const cv=$("cv");let ctx=null;try{ctx=cv&&cv.getContext?cv.getContext("2d"):null;}catch(e){ctx=null;}
+let tris=[];
+function render(){
+ const depth=+$("rngDepth").value,kind=$("selSeed").value;
+ $("valDepth").textContent="第 "+depth+" 代";
+ tris=generate(depth,kind);
+ const st=stats(tris),base=stats(initialTriangles(kind));
+ $("stTotal").textContent=st.total.toLocaleString();
+ $("stCounts").textContent=st.acute.toLocaleString()+" / "+st.obtuse.toLocaleString();
+ $("stRatio").textContent=st.ratio.toFixed(6);
+ $("stErr").textContent=st.ratioError.toExponential(2);
+ $("stEdge").textContent=(st.maxEdge/base.maxEdge).toFixed(4)+
+   (depth>=1?"（= φ^-"+(depth-1)+"）":"");
+ $("stArea").textContent=(st.area/base.area).toFixed(6);
+ $("valRot").textContent=$("rngRot").value+"°";
+ if(!ctx)return;
+ const W=cv.width,H=cv.height,rot=+$("rngRot").value*Math.PI/180;
+ const cos=Math.cos(rot),sin=Math.sin(rot),sc=Math.min(W,H)*0.48;
+ ctx.fillStyle="#0c0f1c";ctx.fillRect(0,0,W,H);
+ const tf=p=>[W/2+(p[0]*cos-p[1]*sin)*sc,H/2-(p[0]*sin+p[1]*cos)*sc];
+ tris.forEach(tr=>{ctx.beginPath();
+  [tr.a,tr.b,tr.c].forEach((p,i)=>{const q=tf(p);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);});
+  ctx.closePath();ctx.fillStyle=colorFor(tr,$("selColor").value,+$("selPalette").value);ctx.fill();
+  if($("chkStroke").checked){ctx.strokeStyle="rgba(10,12,24,.55)";ctx.lineWidth=0.6;ctx.stroke();}});}
+function download(name,href){const a=document.createElement("a");a.href=href;a.download=name;a.click();}
+["rngDepth","selSeed","selColor","selPalette","rngRot","chkStroke"].forEach(id=>{
+ $(id).addEventListener("input",render);$(id).addEventListener("change",render);});
+$("btnNext").addEventListener("click",()=>{const r=$("rngDepth");
+ r.value=Math.min(7,+r.value+1);render();});
+$("btnSvg").addEventListener("click",()=>{
+ const svg=buildSVG(tris,{mode:$("selColor").value,palette:+$("selPalette").value,
+  rotation:+$("rngRot").value,stroke:$("chkStroke").checked});
+ if(window.URL&&URL.createObjectURL)download("penrose-tiling.svg",
+  URL.createObjectURL(new Blob([svg],{type:"image/svg+xml"})));});
+$("btnPng").addEventListener("click",()=>{if(cv&&cv.toDataURL)
+ download("penrose-tiling.png",cv.toDataURL("image/png"));});
+render();
+window.__app={PHI,initialTriangles,subdivide,generate,triArea,stats,
+ predictedCounts,colorFor,buildSVG,PALETTES,getTriangles:()=>tris};
+</script>
+</body>
+</html>
